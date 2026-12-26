@@ -10,6 +10,19 @@ function isStrongSecret(secret) {
   return new Set(secret).size >= 6;
 }
 
+/**
+ * Parses TRUST_PROXY env values into boolean, hop count, or Express trust-proxy string.
+ * @param {string | undefined} value
+ * @returns {boolean | number | string}
+ */
+function parseTrustProxy(value) {
+  const normalized = String(value ?? 'false').trim().toLowerCase();
+  if (normalized === 'false' || normalized === '' || normalized === '0') return false;
+  if (normalized === 'true') return true;
+  if (/^\d+$/.test(normalized)) return Number.parseInt(normalized, 10);
+  return normalized;
+}
+
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().positive().default(3000),
@@ -34,6 +47,10 @@ const envSchema = z.object({
     .regex(/^\d+[smhd]$/, 'JWT_EXPIRES_IN must be a duration such as 15m, 8h, or 1d')
     .default('8h'),
   BCRYPT_ROUNDS: z.coerce.number().int().min(10).max(15).default(12),
+  TRUST_PROXY: z.string().default('false').transform(parseTrustProxy),
+  API_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(300),
+  LOGIN_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(10),
+  PASSWORD_CHANGE_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(5),
   COMPANY_LAT: z.coerce.number().optional(),
   COMPANY_LNG: z.coerce.number().optional(),
   GEOFENCE_RADIUS_METERS: z.coerce.number().positive().default(500)
@@ -65,4 +82,5 @@ if (!parsed.success) {
 
 const env = parsed.data;
 env.CORS_ORIGINS = env.CORS_ORIGINS.split(',').map((value) => value.trim()).filter(Boolean);
+env.parseTrustProxy = parseTrustProxy;
 module.exports = env;

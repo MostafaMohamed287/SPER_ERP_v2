@@ -1,13 +1,14 @@
 const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
-const rateLimit = require('express-rate-limit');
 const env = require('./config/env');
 const AppError = require('./utils/AppError');
+const { apiLimiter } = require('./middleware/rateLimiters');
 const { notFound, errorHandler } = require('./middleware/errorHandler');
 
 const app = express();
 app.disable('x-powered-by');
+app.set('trust proxy', env.TRUST_PROXY);
 app.use(helmet());
 app.use(cors({
   origin(origin, callback) {
@@ -23,16 +24,9 @@ app.get(`${env.API_PREFIX}/health`, (_req, res) => {
   res.json({ success: true, data: { status: 'ok', service: 'sper-erp-api', timestamp: new Date().toISOString() } });
 });
 
-const loginLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  limit: 10,
-  standardHeaders: 'draft-7',
-  legacyHeaders: false,
-  message: { success: false, error: { code: 'LOGIN_RATE_LIMIT', message: 'Too many login attempts. Try again later.' } }
-});
+app.use(env.API_PREFIX, apiLimiter);
 
 const authRoutes = require('./modules/auth/auth.routes');
-app.use(`${env.API_PREFIX}/auth/login`, loginLimiter);
 app.use(`${env.API_PREFIX}/auth`, authRoutes);
 app.use(`${env.API_PREFIX}/dashboard`, require('./modules/dashboard/dashboard.routes'));
 app.use(`${env.API_PREFIX}/users`, require('./modules/users/users.routes'));

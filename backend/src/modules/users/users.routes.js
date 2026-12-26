@@ -11,7 +11,7 @@ const AppError = require('../../utils/AppError');
 const { getPagination } = require('../../utils/pagination');
 const { escapeLikePattern } = require('../../utils/sql');
 const { isPasswordByteLengthValid } = require('../../utils/password');
-const { uuidParamSchema, validateBody, validateParams, validateQuery } = require('../../middleware/validate');
+const { uuidParamSchema, optionalQueryParam, validateBody, validateParams, validateQuery } = require('../../middleware/validate');
 const { writeAudit } = require('../../utils/audit');
 
 const router = express.Router();
@@ -52,11 +52,11 @@ const updateUserSchema = z.object({
 }).refine((value) => Object.keys(value).length > 0, 'At least one field is required.');
 
 const listUsersQuerySchema = z.object({
-  page: z.string().optional(),
-  limit: z.string().optional(),
-  search: z.string().trim().max(200).optional(),
-  department: z.string().trim().max(100).optional(),
-  status: z.enum(['active', 'inactive', 'suspended']).optional()
+  page: optionalQueryParam(z.string()),
+  limit: optionalQueryParam(z.string()),
+  search: optionalQueryParam(z.string().trim().max(200)),
+  department: optionalQueryParam(z.string().trim().max(100)),
+  status: optionalQueryParam(z.enum(['active', 'inactive', 'suspended']))
 });
 
 const SAFE_COLUMNS = `id, employee_id, full_name, email, username, role, department,

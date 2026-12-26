@@ -6,7 +6,7 @@ const authorize = require('../../middleware/authorize');
 const asyncHandler = require('../../utils/asyncHandler');
 const AppError = require('../../utils/AppError');
 const { getPagination } = require('../../utils/pagination');
-const { uuidParamSchema, validateBody, validateParams, validateQuery } = require('../../middleware/validate');
+const { uuidParamSchema, optionalQueryParam, validateBody, validateParams, validateQuery } = require('../../middleware/validate');
 const { writeAudit } = require('../../utils/audit');
 
 const router = express.Router();
@@ -20,14 +20,14 @@ const expenseSchema = z.object({
 });
 const statusSchema = z.object({ status: z.enum(['approved', 'rejected', 'paid', 'funds_released']) });
 const listPayrollQuerySchema = z.object({
-  page: z.string().optional(),
-  limit: z.string().optional(),
-  month: z.string().regex(/^\d{4}-\d{2}$/, 'Month must use YYYY-MM format.').optional()
+  page: optionalQueryParam(z.string()),
+  limit: optionalQueryParam(z.string()),
+  month: optionalQueryParam(z.string().regex(/^\d{4}-\d{2}$/, 'Month must use YYYY-MM format.'))
 });
 const listExpensesQuerySchema = z.object({
-  page: z.string().optional(),
-  limit: z.string().optional(),
-  status: z.enum(['pending', 'approved', 'rejected']).optional()
+  page: optionalQueryParam(z.string()),
+  limit: optionalQueryParam(z.string()),
+  status: optionalQueryParam(z.enum(['pending', 'approved', 'rejected']))
 });
 
 router.get('/payroll', authorize('finance', 'hr'), validateQuery(listPayrollQuerySchema), asyncHandler(async (req, res) => {

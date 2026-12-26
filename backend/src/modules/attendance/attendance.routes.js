@@ -7,7 +7,7 @@ const authorize = require('../../middleware/authorize');
 const asyncHandler = require('../../utils/asyncHandler');
 const AppError = require('../../utils/AppError');
 const { getPagination } = require('../../utils/pagination');
-const { validateBody, validateQuery } = require('../../middleware/validate');
+const { optionalQueryParam, validateBody, validateQuery } = require('../../middleware/validate');
 const { writeAudit } = require('../../utils/audit');
 
 const router = express.Router();
@@ -20,12 +20,12 @@ const locationSchema = z.object({
 });
 
 const listAttendanceQuerySchema = z.object({
-  page: z.string().optional(),
-  limit: z.string().optional(),
-  employeeId: z.string().uuid('Invalid employeeId format.').optional(),
-  date: z.string().date().optional(),
-  from: z.string().date().optional(),
-  to: z.string().date().optional()
+  page: optionalQueryParam(z.string()),
+  limit: optionalQueryParam(z.string()),
+  employeeId: optionalQueryParam(z.string().uuid('Invalid employeeId format.')),
+  date: optionalQueryParam(z.string().date()),
+  from: optionalQueryParam(z.string().date()),
+  to: optionalQueryParam(z.string().date())
 }).refine(
   (value) => !value.from || !value.to || value.to >= value.from,
   { message: '"to" date must be on or after "from" date.', path: ['to'] }

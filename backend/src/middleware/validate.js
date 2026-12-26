@@ -5,6 +5,18 @@ const uuidParamSchema = z.object({
 });
 
 /**
+ * Wraps a Zod schema so empty or whitespace-only query values are treated as omitted.
+ * @param {import('zod').ZodType} schema
+ * @returns {import('zod').ZodType}
+ */
+function optionalQueryParam(schema) {
+  return z.preprocess(
+    (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+    schema.optional()
+  );
+}
+
+/**
  * Validates and replaces `req.body` with parsed Zod data.
  * @param {import('zod').ZodType} schema
  * @returns {import('express').RequestHandler}
@@ -49,6 +61,7 @@ function validateQuery(schema) {
 
 module.exports = {
   uuidParamSchema,
+  optionalQueryParam,
   validateBody,
   validateParams,
   validateQuery

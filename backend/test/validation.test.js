@@ -8,7 +8,7 @@ const { z } = require('zod');
 const AppError = require('../src/utils/AppError');
 const { escapeLikePattern } = require('../src/utils/sql');
 const { notFound, errorHandler } = require('../src/middleware/errorHandler');
-const { uuidParamSchema, validateBody, validateParams, validateQuery } = require('../src/middleware/validate');
+const { uuidParamSchema, optionalQueryParam, validateBody, validateParams, validateQuery } = require('../src/middleware/validate');
 
 function runErrorHandler(error, reqOverrides = {}) {
   let statusCode = null;
@@ -129,6 +129,30 @@ test('validateBody replaces req.body with parsed data', () => {
   middleware(req, {}, (e) => { err = e; });
   assert.equal(err, undefined);
   assert.equal(req.body.name, 'Cairo Plant');
+});
+
+test('optionalQueryParam treats empty and whitespace strings as undefined', () => {
+  const schema = z.object({
+    status: optionalQueryParam(z.enum(['pending', 'approved'])),
+    date: optionalQueryParam(z.string().date()),
+    employeeId: optionalQueryParam(z.string().uuid()),
+    month: optionalQueryParam(z.string().regex(/^\d{4}-\d{2}$/))
+  });
+  const emptyResult = schema.safeParse({ status: '', date: '   ', employeeId: '', month: '' });
+  assert.equal(emptyResult.success, true);
+  assert.deepEqual(emptyResult.data, {
+    status: undefined,
+    date: undefined,
+    employeeId: undefined,
+    month: undefined
+  });
+
+  const validResult = schema.safeParse({ status: 'pending', date: '2026-12-26', month: '2026-12' });
+  assert.equal(validResult.success, true);
+  assert.equal(validResult.data.status, 'pending');
+
+  const invalidResult = schema.safeParse({ status: 'bogus' });
+  assert.equal(invalidResult.success, false);
 });
 
 test('escapeLikePattern escapes backslash, percent, and underscore', () => {

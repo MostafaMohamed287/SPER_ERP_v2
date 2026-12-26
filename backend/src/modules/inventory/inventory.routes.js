@@ -8,7 +8,7 @@ const asyncHandler = require('../../utils/asyncHandler');
 const AppError = require('../../utils/AppError');
 const { getPagination } = require('../../utils/pagination');
 const { escapeLikePattern } = require('../../utils/sql');
-const { uuidParamSchema, validateBody, validateParams, validateQuery } = require('../../middleware/validate');
+const { uuidParamSchema, optionalQueryParam, validateBody, validateParams, validateQuery } = require('../../middleware/validate');
 const { writeAudit } = require('../../utils/audit');
 
 const router = express.Router();
@@ -32,11 +32,11 @@ const transactionSchema = z.object({
 });
 
 const listItemsQuerySchema = z.object({
-  page: z.string().optional(),
-  limit: z.string().optional(),
-  search: z.string().trim().max(200).optional(),
-  warehouseType: z.enum(['raw', 'finished', 'general']).optional(),
-  lowStock: z.enum(['true', 'false']).optional()
+  page: optionalQueryParam(z.string()),
+  limit: optionalQueryParam(z.string()),
+  search: optionalQueryParam(z.string().trim().max(200)),
+  warehouseType: optionalQueryParam(z.enum(['raw', 'finished', 'general'])),
+  lowStock: optionalQueryParam(z.enum(['true', 'false']))
 });
 
 router.get('/items', validateQuery(listItemsQuerySchema), asyncHandler(async (req, res) => {

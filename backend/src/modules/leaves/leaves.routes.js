@@ -6,7 +6,7 @@ const authorize = require('../../middleware/authorize');
 const asyncHandler = require('../../utils/asyncHandler');
 const AppError = require('../../utils/AppError');
 const { getPagination } = require('../../utils/pagination');
-const { uuidParamSchema, validateBody, validateParams, validateQuery } = require('../../middleware/validate');
+const { uuidParamSchema, optionalQueryParam, validateBody, validateParams, validateQuery } = require('../../middleware/validate');
 const { writeAudit } = require('../../utils/audit');
 
 const router = express.Router();
@@ -31,10 +31,10 @@ const createLeaveSchema = z.object({
 });
 
 const listLeavesQuerySchema = z.object({
-  page: z.string().optional(),
-  limit: z.string().optional(),
-  employeeId: z.string().uuid('Invalid employeeId format.').optional(),
-  status: z.enum(['pending', 'pending_manager', 'pending_hr', 'pending_owner', 'approved', 'rejected']).optional()
+  page: optionalQueryParam(z.string()),
+  limit: optionalQueryParam(z.string()),
+  employeeId: optionalQueryParam(z.string().uuid('Invalid employeeId format.')),
+  status: optionalQueryParam(z.enum(['pending', 'pending_manager', 'pending_hr', 'pending_owner', 'approved', 'rejected']))
 });
 
 const reviewSchema = z.object({

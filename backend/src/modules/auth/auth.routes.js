@@ -6,6 +6,7 @@ const env = require('../../config/env');
 const asyncHandler = require('../../utils/asyncHandler');
 const AppError = require('../../utils/AppError');
 const authenticate = require('../../middleware/authenticate');
+const { loginLimiter, passwordChangeLimiter } = require('../../middleware/rateLimiters');
 const { validateBody } = require('../../middleware/validate');
 const { writeAudit } = require('../../utils/audit');
 const { signAccessToken } = require('../../utils/jwt');
@@ -40,7 +41,7 @@ function publicUser(user) {
   };
 }
 
-router.post('/login', validateBody(loginSchema), asyncHandler(async (req, res) => {
+router.post('/login', loginLimiter, validateBody(loginSchema), asyncHandler(async (req, res) => {
   const login = req.body.username;
   const result = await pool.query(
     `SELECT id, employee_id, full_name, email, username, role, department,
@@ -85,7 +86,7 @@ router.get('/me', authenticate, (req, res) => {
   res.json({ success: true, data: { user: publicUser(req.user) } });
 });
 
-router.post('/change-password', authenticate, validateBody(changePasswordSchema), asyncHandler(async (req, res) => {
+router.post('/change-password', authenticate, passwordChangeLimiter, validateBody(changePasswordSchema), asyncHandler(async (req, res) => {
   if (req.body.newPassword === req.body.currentPassword) {
     throw new AppError(400, 'New password must be different from the current password.', 'PASSWORD_REUSE');
   }
