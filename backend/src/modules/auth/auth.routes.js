@@ -10,6 +10,7 @@ const { loginLimiter, passwordChangeLimiter } = require('../../middleware/rateLi
 const { validateBody } = require('../../middleware/validate');
 const { writeAudit } = require('../../utils/audit');
 const { signAccessToken } = require('../../utils/jwt');
+const { hasTokenVersionColumn } = require('../../utils/authSchema');
 const { isPasswordByteLengthValid, verifyPasswordConstantTime } = require('../../utils/password');
 
 const router = express.Router();
@@ -43,9 +44,11 @@ function publicUser(user) {
 
 router.post('/login', loginLimiter, validateBody(loginSchema), asyncHandler(async (req, res) => {
   const login = req.body.username;
+  const tokenVersionEnabled = await hasTokenVersionColumn();
+  const tokenVersionSelect = tokenVersionEnabled ? ', token_version' : '';
   const result = await pool.query(
     `SELECT id, employee_id, full_name, email, username, role, department,
-            position, shift, status, hashed_password
+            position, shift, status, hashed_password${tokenVersionSelect}
      FROM users
      WHERE username = $1 OR LOWER(email) = LOWER($1)
      LIMIT 1`,
@@ -69,7 +72,8 @@ router.post('/login', loginLimiter, validateBody(loginSchema), asyncHandler(asyn
   }
 
   await pool.query('UPDATE users SET last_login_at = NOW() WHERE id = $1', [user.id]);
-  const accessToken = signAccessToken(user.id);
+  const extraClaims = tokenVersionEnabled ? { ver: Number(user.token_version || 0) } : {};
+  const accessToken = signAccessToken(user.id, extraClaims);
   await writeAudit({
     userId: user.id,
     action: 'auth.login_succeeded',
@@ -106,10 +110,21 @@ router.post('/change-password', authenticate, passwordChangeLimiter, validateBod
   }
 
   const newHash = await bcrypt.hash(req.body.newPassword, env.BCRYPT_ROUNDS);
-  const updated = await pool.query(
-    'UPDATE users SET hashed_password = $1, updated_at = NOW() WHERE id = $2',
-    [newHash, req.user.id]
-  );
+  const tokenVersionEnabled = await hasTokenVersionColumn();
+  const updated = tokenVersionEnabled
+    ? await pool.query(
+        `UPDATE users
+         SET hashed_password = $1,
+             token_version = COALESCE(token_version, 0) + 1,
+             password_changed_at = NOW(),
+             updated_at = NOW()
+         WHERE id = $2`,
+        [newHash, req.user.id]
+      )
+    : await pool.query(
+        'UPDATE users SET hashed_password = $1, updated_at = NOW() WHERE id = $2',
+        [newHash, req.user.id]
+      );
   if (!updated.rowCount) {
     throw new AppError(401, 'This account is unavailable.', 'ACCOUNT_UNAVAILABLE');
   }

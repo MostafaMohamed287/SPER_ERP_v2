@@ -1,6 +1,28 @@
--- SPER ERP API migration
--- IMPORTANT: Take a database backup and inspect existing password triggers/data before applying.
--- This migration is designed for the users table in backend/legacy/sql/.../supabase_schema.sql.
+-- ============================================================================
+-- SPER ERP — Safe Non-Destructive Auth & Column Preparation Migration
+-- Revised from original 20261119 migration:
+--   1. Fixes bcrypt double-hash bug (preserves existing $2a$/$2b$/$2y$ hashes).
+--   2. Additive only: does NOT erase password_hash, does NOT drop NOT NULL,
+--      and does NOT drop triggers or functions.
+--   3. api_audit_logs moved to 20261227_01_create_api_audit_logs.sql.
+--   4. Destructive legacy cleanup moved to
+--      20261227_99_DESTRUCTIVE_retire_legacy_password_auth.sql.
+--
+-- IMPORTANT: Take a database backup before applying.
+-- DO NOT run automatically; review first in Supabase SQL Editor.
+-- ============================================================================
+
+-- Pre-check (run separately before applying):
+--   SELECT
+--     COUNT(*) AS total_users,
+--     COUNT(*) FILTER (WHERE hashed_password IS NOT NULL AND hashed_password <> '') AS has_hashed_password,
+--     COUNT(*) FILTER (WHERE hashed_password ~ '^\$2[aby]\$[0-9]{2}\$.{53}$') AS valid_hashed_bcrypt,
+--     COUNT(*) FILTER (WHERE password_hash ~ '^\$2[aby]\$[0-9]{2}\$.{53}$') AS legacy_col_is_bcrypt,
+--     COUNT(*) FILTER (WHERE password_hash ~ '^\$2[aby]\$' AND password_hash !~ '^\$2[aby]\$[0-9]{2}\$.{53}$') AS legacy_col_malformed_bcrypt,
+--     COUNT(*) FILTER (WHERE password_hash IS NOT NULL AND password_hash <> '' AND password_hash !~ '^\$2[aby]\$') AS legacy_col_plaintext
+--   FROM public.users;
+
+BEGIN;
 
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
 
@@ -8,7 +30,7 @@ ALTER TABLE public.users
   ADD COLUMN IF NOT EXISTS hashed_password TEXT,
   ADD COLUMN IF NOT EXISTS last_login_at TIMESTAMPTZ;
 
--- Columns used by the first API modules; IF NOT EXISTS keeps this safe where legacy setup scripts already added them.
+-- Additive columns used by attendance and inventory API modules.
 ALTER TABLE public.attendance
   ADD COLUMN IF NOT EXISTS check_in_location TEXT,
   ADD COLUMN IF NOT EXISTS check_out_location TEXT;
@@ -18,43 +40,23 @@ ALTER TABLE public.inventory_items
   ADD COLUMN IF NOT EXISTS category_ar TEXT,
   ADD COLUMN IF NOT EXISTS warehouse_type TEXT DEFAULT 'raw';
 
--- Stop the old legacy trigger from re-hashing/overwriting values as the password columns are migrated.
-DROP TRIGGER IF EXISTS trg_hash_password ON public.users;
--- This SECURITY DEFINER helper belongs to the old browser-side login flow.
--- The Express API now performs password verification on the server.
-DROP FUNCTION IF EXISTS public.verify_login(TEXT, TEXT);
-DROP FUNCTION IF EXISTS public.hash_user_password();
+-- Step 1: Copy valid existing bcrypt hashes directly into hashed_password
+-- WITHOUT re-hashing them (fixes the original double-hash bug).
+UPDATE public.users
+SET hashed_password = password_hash
+WHERE (hashed_password IS NULL OR hashed_password = '')
+  AND password_hash ~ '^\$2[aby]\$[0-9]{2}\$.{53}$';
 
--- Preserve existing bcrypt hashes. Hash any remaining legacy plain-text password_hash values.
+-- Step 2: Hash ONLY remaining non-bcrypt legacy plain-text password_hash values.
+-- Any malformed string starting with $2a$/$2b$/$2y$ is skipped for manual review.
 UPDATE public.users
 SET hashed_password = crypt(password_hash, gen_salt('bf', 12))
 WHERE (hashed_password IS NULL OR hashed_password = '')
   AND password_hash IS NOT NULL
-  AND password_hash <> '';
+  AND password_hash <> ''
+  AND password_hash !~ '^\$2[aby]\$';
 
--- The new API uses hashed_password only. The old column must no longer store plain-text passwords.
-ALTER TABLE public.users ALTER COLUMN password_hash DROP NOT NULL;
-UPDATE public.users SET password_hash = NULL WHERE password_hash IS NOT NULL;
-
-CREATE TABLE IF NOT EXISTS public.api_audit_logs (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  actor_id UUID REFERENCES public.users(id) ON DELETE SET NULL,
-  action TEXT NOT NULL,
-  module TEXT NOT NULL,
-  entity_id UUID,
-  details JSONB NOT NULL DEFAULT '{}'::jsonb,
-  ip_address TEXT,
-  user_agent TEXT,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
-
-ALTER TABLE public.api_audit_logs ENABLE ROW LEVEL SECURITY;
--- No browser-facing policies are created for this server-only audit table.
-
-CREATE INDEX IF NOT EXISTS idx_api_audit_logs_actor_created
-  ON public.api_audit_logs(actor_id, created_at DESC);
-CREATE INDEX IF NOT EXISTS idx_api_audit_logs_module_created
-  ON public.api_audit_logs(module, created_at DESC);
+-- Safe performance indexes.
 CREATE INDEX IF NOT EXISTS idx_attendance_employee_date
   ON public.attendance(employee_id, date DESC);
 CREATE INDEX IF NOT EXISTS idx_leave_requests_status_created
@@ -64,5 +66,11 @@ CREATE INDEX IF NOT EXISTS idx_inventory_transactions_date
 CREATE INDEX IF NOT EXISTS idx_payroll_month
   ON public.payroll(month);
 
--- The Express API connects through a trusted server-side database connection.
--- Do not expose DATABASE_URL or any database password in Angular.
+COMMIT;
+
+-- Rollback (leaves legacy password_hash untouched; safe to drop only new indexes/columns if unused):
+--   DROP INDEX IF EXISTS idx_attendance_employee_date;
+--   DROP INDEX IF EXISTS idx_leave_requests_status_created;
+--   DROP INDEX IF EXISTS idx_inventory_transactions_date;
+--   DROP INDEX IF EXISTS idx_payroll_month;
+--   (Keep hashed_password/last_login_at if any account updated its password via Express.)

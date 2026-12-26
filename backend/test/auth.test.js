@@ -19,6 +19,7 @@ const {
   isPasswordByteLengthValid,
   verifyPasswordConstantTime
 } = require('../src/utils/password');
+const { resetTokenVersionCache } = require('../src/utils/authSchema');
 
 const SAMPLE_USER_ID = '550e8400-e29b-41d4-a716-446655440000';
 
@@ -100,10 +101,14 @@ test('authenticate rejects non-UUID subject claim without querying DB', async (t
   assert.equal(queried, false);
 });
 
-test('authenticate populates req.user including position and shift for active accounts', async (t) => {
+test('authenticate populates req.user including position and shift before token_version migration', async (t) => {
+  resetTokenVersionCache();
   const originalQuery = pool.query;
   let capturedSql = '';
   pool.query = async (sql, values) => {
+    if (sql.includes('information_schema.columns')) {
+      return { rowCount: 0, rows: [] };
+    }
     capturedSql = sql;
     assert.deepEqual(values, [SAMPLE_USER_ID]);
     return {
@@ -125,6 +130,7 @@ test('authenticate populates req.user including position and shift for active ac
   };
   t.after(() => {
     pool.query = originalQuery;
+    resetTokenVersionCache();
   });
 
   const token = signAccessToken(SAMPLE_USER_ID);
@@ -132,17 +138,95 @@ test('authenticate populates req.user including position and shift for active ac
   assert.equal(result.error, null);
   assert.match(capturedSql, /\bposition\b/);
   assert.match(capturedSql, /\bshift\b/);
+  assert.doesNotMatch(capturedSql, /\btoken_version\b/);
   assert.equal(result.user?.position, 'Line Supervisor');
   assert.equal(result.user?.shift, 'night');
 });
 
-test('authenticate rejects inactive accounts', async (t) => {
+test('authenticate enforces token_version revocation after migration and preserves pre-migration ver-less tokens at version 0', async (t) => {
+  resetTokenVersionCache();
   const originalQuery = pool.query;
-  pool.query = async () => ({
-    rows: [{ id: SAMPLE_USER_ID, status: 'inactive' }]
-  });
+  let dbVersion = 0;
+  pool.query = async (sql) => {
+    if (sql.includes('information_schema.columns')) {
+      return { rowCount: 1, rows: [{ '?column?': 1 }] };
+    }
+    return {
+      rows: [
+        {
+          id: SAMPLE_USER_ID,
+          employee_id: 'EMP-010',
+          full_name: 'Test User',
+          email: 'test@example.com',
+          username: 'test.user',
+          role: 'employee',
+          department: 'Production',
+          position: 'Line Supervisor',
+          shift: 'morning',
+          status: 'active',
+          token_version: dbVersion
+        }
+      ]
+    };
+  };
   t.after(() => {
     pool.query = originalQuery;
+    resetTokenVersionCache();
+  });
+
+  // Legacy token without `ver` works when DB token_version is still 0.
+  const preMigrationToken = signAccessToken(SAMPLE_USER_ID);
+  assert.equal((await runAuthenticate(`Bearer ${preMigrationToken}`)).error, null);
+
+  // After password change increments token_version to 1, old tokens are revoked.
+  dbVersion = 1;
+  const revokedLegacy = await runAuthenticate(`Bearer ${preMigrationToken}`);
+  assert.equal(revokedLegacy.error?.statusCode, 401);
+  assert.equal(revokedLegacy.error?.code, 'TOKEN_REVOKED');
+
+  const revokedV0 = await runAuthenticate(`Bearer ${signAccessToken(SAMPLE_USER_ID, { ver: 0 })}`);
+  assert.equal(revokedV0.error?.statusCode, 401);
+  assert.equal(revokedV0.error?.code, 'TOKEN_REVOKED');
+
+  // New token with ver=1 is accepted.
+  const freshV1 = await runAuthenticate(`Bearer ${signAccessToken(SAMPLE_USER_ID, { ver: 1 })}`);
+  assert.equal(freshV1.error, null);
+});
+
+test('authenticate rejects non-integer ver claim without querying DB', async (t) => {
+  resetTokenVersionCache();
+  const originalQuery = pool.query;
+  let queried = false;
+  pool.query = async () => {
+    queried = true;
+    return { rowCount: 0, rows: [] };
+  };
+  t.after(() => {
+    pool.query = originalQuery;
+    resetTokenVersionCache();
+  });
+
+  const token = signAccessToken(SAMPLE_USER_ID, { ver: 'invalid' });
+  const result = await runAuthenticate(`Bearer ${token}`);
+  assert.equal(result.error?.statusCode, 401);
+  assert.equal(result.error?.code, 'INVALID_TOKEN');
+  assert.equal(queried, false);
+});
+
+test('authenticate rejects inactive accounts', async (t) => {
+  resetTokenVersionCache();
+  const originalQuery = pool.query;
+  pool.query = async (sql) => {
+    if (sql.includes('information_schema.columns')) {
+      return { rowCount: 0, rows: [] };
+    }
+    return {
+      rows: [{ id: SAMPLE_USER_ID, status: 'inactive' }]
+    };
+  };
+  t.after(() => {
+    pool.query = originalQuery;
+    resetTokenVersionCache();
   });
 
   const token = signAccessToken(SAMPLE_USER_ID);
