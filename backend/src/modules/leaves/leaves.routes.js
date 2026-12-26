@@ -6,11 +6,13 @@ const authorize = require('../../middleware/authorize');
 const asyncHandler = require('../../utils/asyncHandler');
 const AppError = require('../../utils/AppError');
 const { getPagination } = require('../../utils/pagination');
-const { validateBody } = require('../../middleware/validate');
+const { uuidParamSchema, validateBody, validateParams, validateQuery } = require('../../middleware/validate');
 const { writeAudit } = require('../../utils/audit');
 
 const router = express.Router();
 router.use(authenticate);
+
+const MAX_LEAVE_DAYS = 365;
 
 const createLeaveSchema = z.object({
   type: z.enum(['Annual', 'Sick', 'Emergency', 'Unpaid', 'Maternity/Paternity']),
@@ -19,6 +21,20 @@ const createLeaveSchema = z.object({
   reason: z.string().trim().max(1000).optional().default('')
 }).refine((value) => value.end_date >= value.start_date, {
   message: 'End date must be on or after start date.', path: ['end_date']
+}).refine((value) => {
+  const start = new Date(`${value.start_date}T00:00:00Z`);
+  const end = new Date(`${value.end_date}T00:00:00Z`);
+  const days = Math.floor((end - start) / 86400000) + 1;
+  return days <= MAX_LEAVE_DAYS;
+}, {
+  message: `Leave duration must not exceed ${MAX_LEAVE_DAYS} days.`, path: ['end_date']
+});
+
+const listLeavesQuerySchema = z.object({
+  page: z.string().optional(),
+  limit: z.string().optional(),
+  employeeId: z.string().uuid('Invalid employeeId format.').optional(),
+  status: z.enum(['pending', 'pending_manager', 'pending_hr', 'pending_owner', 'approved', 'rejected']).optional()
 });
 
 const reviewSchema = z.object({
@@ -26,8 +42,9 @@ const reviewSchema = z.object({
   rejection_reason: z.string().trim().max(1000).nullable().optional()
 });
 
-router.get('/', asyncHandler(async (req, res) => {
-  const { page, limit, offset } = getPagination(req.query);
+router.get('/', validateQuery(listLeavesQuerySchema), asyncHandler(async (req, res) => {
+  const query = req.validatedQuery;
+  const { page, limit, offset } = getPagination(query);
   const role = String(req.user.role).toLowerCase();
   const isGlobalHr = ['hr', 'hr manager', 'admin', 'owner'].includes(role);
   const isDepartmentManager = ['manager', 'hall manager', 'quality manager', 'warehouse manager', 'maintenance manager', 'procurement manager', 'purchasing manager', 'engineering manager', 'sales manager', 'planning manager'].includes(role);
@@ -42,13 +59,13 @@ router.get('/', asyncHandler(async (req, res) => {
       values.push(req.user.department);
       conditions.push(`department = $${values.length}`);
     }
-    if (req.query.employeeId) {
-      values.push(String(req.query.employeeId));
+    if (query.employeeId) {
+      values.push(query.employeeId);
       conditions.push(`employee_id = $${values.length}`);
     }
   }
-  if (req.query.status) {
-    values.push(String(req.query.status));
+  if (query.status) {
+    values.push(query.status);
     conditions.push(`status = $${values.length}`);
   }
   const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
@@ -78,7 +95,7 @@ router.post('/', validateBody(createLeaveSchema), asyncHandler(async (req, res) 
   res.status(201).json({ success: true, data: result.rows[0] });
 }));
 
-router.patch('/:id/review', authorize('hr', 'manager'), validateBody(reviewSchema), asyncHandler(async (req, res) => {
+router.patch('/:id/review', authorize('hr', 'manager'), validateParams(uuidParamSchema), validateBody(reviewSchema), asyncHandler(async (req, res) => {
   if (req.body.status === 'rejected' && !req.body.rejection_reason?.trim()) {
     throw new AppError(400, 'A rejection reason is required.', 'REJECTION_REASON_REQUIRED');
   }

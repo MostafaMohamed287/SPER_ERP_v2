@@ -7,7 +7,7 @@ const authorize = require('../../middleware/authorize');
 const asyncHandler = require('../../utils/asyncHandler');
 const AppError = require('../../utils/AppError');
 const { getPagination } = require('../../utils/pagination');
-const { validateBody } = require('../../middleware/validate');
+const { validateBody, validateQuery } = require('../../middleware/validate');
 const { writeAudit } = require('../../utils/audit');
 
 const router = express.Router();
@@ -19,6 +19,18 @@ const locationSchema = z.object({
   note: z.string().max(250).optional()
 });
 
+const listAttendanceQuerySchema = z.object({
+  page: z.string().optional(),
+  limit: z.string().optional(),
+  employeeId: z.string().uuid('Invalid employeeId format.').optional(),
+  date: z.string().date().optional(),
+  from: z.string().date().optional(),
+  to: z.string().date().optional()
+}).refine(
+  (value) => !value.from || !value.to || value.to >= value.from,
+  { message: '"to" date must be on or after "from" date.', path: ['to'] }
+);
+
 function getLocationLabel(body) {
   if (Number.isFinite(body.latitude) && Number.isFinite(body.longitude)) {
     return `${body.latitude}, ${body.longitude}${body.note ? ` (${body.note})` : ''}`;
@@ -26,8 +38,9 @@ function getLocationLabel(body) {
   return body.note || null;
 }
 
-router.get('/', asyncHandler(async (req, res) => {
-  const { page, limit, offset } = getPagination(req.query, { defaultLimit: 50, maxLimit: 200 });
+router.get('/', validateQuery(listAttendanceQuerySchema), asyncHandler(async (req, res) => {
+  const query = req.validatedQuery;
+  const { page, limit, offset } = getPagination(query, { defaultLimit: 50, maxLimit: 200 });
   const values = [];
   const conditions = [];
   const role = String(req.user.role).toLowerCase();
@@ -43,21 +56,21 @@ router.get('/', asyncHandler(async (req, res) => {
       values.push(req.user.department);
       conditions.push(`department = $${values.length}`);
     }
-    if (req.query.employeeId) {
-      values.push(String(req.query.employeeId));
+    if (query.employeeId) {
+      values.push(query.employeeId);
       conditions.push(`employee_id = $${values.length}`);
     }
   }
-  if (req.query.date) {
-    values.push(String(req.query.date));
+  if (query.date) {
+    values.push(query.date);
     conditions.push(`date = $${values.length}::date`);
   }
-  if (req.query.from) {
-    values.push(String(req.query.from));
+  if (query.from) {
+    values.push(query.from);
     conditions.push(`date >= $${values.length}::date`);
   }
-  if (req.query.to) {
-    values.push(String(req.query.to));
+  if (query.to) {
+    values.push(query.to);
     conditions.push(`date <= $${values.length}::date`);
   }
 

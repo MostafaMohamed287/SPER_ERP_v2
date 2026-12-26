@@ -3,6 +3,7 @@ const cors = require('cors');
 const helmet = require('helmet');
 const rateLimit = require('express-rate-limit');
 const env = require('./config/env');
+const AppError = require('./utils/AppError');
 const { notFound, errorHandler } = require('./middleware/errorHandler');
 
 const app = express();
@@ -11,7 +12,7 @@ app.use(helmet());
 app.use(cors({
   origin(origin, callback) {
     if (!origin || env.CORS_ORIGINS.includes(origin)) return callback(null, true);
-    return callback(new Error('Origin is not allowed by CORS.'));
+    return callback(new AppError(403, 'Origin is not allowed by CORS.', 'CORS_FORBIDDEN'));
   },
   credentials: false
 }));

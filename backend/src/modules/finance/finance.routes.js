@@ -6,7 +6,7 @@ const authorize = require('../../middleware/authorize');
 const asyncHandler = require('../../utils/asyncHandler');
 const AppError = require('../../utils/AppError');
 const { getPagination } = require('../../utils/pagination');
-const { validateBody } = require('../../middleware/validate');
+const { uuidParamSchema, validateBody, validateParams, validateQuery } = require('../../middleware/validate');
 const { writeAudit } = require('../../utils/audit');
 
 const router = express.Router();
@@ -14,18 +14,29 @@ router.use(authenticate);
 
 const expenseSchema = z.object({
   type: z.string().trim().min(1).max(100),
-  amount: z.coerce.number().positive(),
+  amount: z.coerce.number().positive().max(99999999.99),
   date: z.string().date(),
   description: z.string().trim().max(1000).optional().default('')
 });
 const statusSchema = z.object({ status: z.enum(['approved', 'rejected', 'paid', 'funds_released']) });
+const listPayrollQuerySchema = z.object({
+  page: z.string().optional(),
+  limit: z.string().optional(),
+  month: z.string().regex(/^\d{4}-\d{2}$/, 'Month must use YYYY-MM format.').optional()
+});
+const listExpensesQuerySchema = z.object({
+  page: z.string().optional(),
+  limit: z.string().optional(),
+  status: z.enum(['pending', 'approved', 'rejected']).optional()
+});
 
-router.get('/payroll', authorize('finance', 'hr'), asyncHandler(async (req, res) => {
-  const { page, limit, offset } = getPagination(req.query);
+router.get('/payroll', authorize('finance', 'hr'), validateQuery(listPayrollQuerySchema), asyncHandler(async (req, res) => {
+  const query = req.validatedQuery;
+  const { page, limit, offset } = getPagination(query);
   const values = [];
   let where = '';
-  if (req.query.month) {
-    values.push(String(req.query.month));
+  if (query.month) {
+    values.push(query.month);
     where = `WHERE month = $${values.length}`;
   }
   const count = await pool.query(`SELECT COUNT(*)::int AS total FROM payroll ${where}`, values);
@@ -41,7 +52,7 @@ router.get('/payroll', authorize('finance', 'hr'), asyncHandler(async (req, res)
   res.json({ success: true, data: result.rows, pagination: { page, limit, total: count.rows[0].total } });
 }));
 
-router.patch('/payroll/:id/status', authorize('finance', 'hr'), validateBody(statusSchema), asyncHandler(async (req, res) => {
+router.patch('/payroll/:id/status', authorize('finance', 'hr'), validateParams(uuidParamSchema), validateBody(statusSchema), asyncHandler(async (req, res) => {
   if (!['paid', 'funds_released'].includes(req.body.status)) {
     throw new AppError(400, 'Payroll status can only be changed to funds_released or paid.', 'INVALID_PAYROLL_STATUS');
   }
@@ -67,12 +78,13 @@ router.post('/payroll/release-month', authorize('finance', 'hr'), validateBody(z
   res.json({ success: true, data: { count: result.rowCount } });
 }));
 
-router.get('/expenses', authorize('finance', 'hr'), asyncHandler(async (req, res) => {
-  const { page, limit, offset } = getPagination(req.query);
+router.get('/expenses', authorize('finance', 'hr'), validateQuery(listExpensesQuerySchema), asyncHandler(async (req, res) => {
+  const query = req.validatedQuery;
+  const { page, limit, offset } = getPagination(query);
   const values = [];
   const conditions = [];
-  if (req.query.status) {
-    values.push(String(req.query.status));
+  if (query.status) {
+    values.push(query.status);
     conditions.push(`status = $${values.length}`);
   }
   const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
@@ -96,7 +108,7 @@ router.post('/expenses', validateBody(expenseSchema), asyncHandler(async (req, r
   res.status(201).json({ success: true, data: result.rows[0] });
 }));
 
-router.patch('/expenses/:id/status', authorize('finance', 'hr'), validateBody(z.object({ status: z.enum(['approved', 'rejected']) })), asyncHandler(async (req, res) => {
+router.patch('/expenses/:id/status', authorize('finance', 'hr'), validateParams(uuidParamSchema), validateBody(z.object({ status: z.enum(['approved', 'rejected']) })), asyncHandler(async (req, res) => {
   const result = await pool.query(
     `UPDATE expenses SET status = $1, updated_at = NOW()
      WHERE id = $2 AND status = 'pending' RETURNING *`,

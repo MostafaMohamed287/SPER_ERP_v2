@@ -7,7 +7,8 @@ const authorize = require('../../middleware/authorize');
 const asyncHandler = require('../../utils/asyncHandler');
 const AppError = require('../../utils/AppError');
 const { getPagination } = require('../../utils/pagination');
-const { validateBody } = require('../../middleware/validate');
+const { escapeLikePattern } = require('../../utils/sql');
+const { uuidParamSchema, validateBody, validateParams, validateQuery } = require('../../middleware/validate');
 const { writeAudit } = require('../../utils/audit');
 
 const router = express.Router();
@@ -18,8 +19,8 @@ const itemSchema = z.object({
   name_ar: z.string().trim().max(200).nullable().optional(),
   category: z.enum(['Maintenance', 'Workshop', 'Supplies', 'Chemicals', 'Fixed Assets', 'Raw Material', 'Finished Good', 'Spare Part', 'Packaging', 'Tools', 'Other']),
   category_ar: z.string().trim().max(100).nullable().optional(),
-  min_quantity: z.coerce.number().int().min(0),
-  last_purchase_price: z.coerce.number().min(0).default(0),
+  min_quantity: z.coerce.number().int().min(0).max(1000000),
+  last_purchase_price: z.coerce.number().min(0).max(99999999.99).default(0),
   supplier_name: z.string().trim().max(200).nullable().optional(),
   warehouse_type: z.enum(['raw', 'finished', 'general']).default('raw')
 });
@@ -27,22 +28,31 @@ const itemSchema = z.object({
 const transactionSchema = z.object({
   item_id: z.string().uuid(),
   type: z.enum(['in', 'out']),
-  quantity: z.coerce.number().int().positive(),
+  quantity: z.coerce.number().int().positive().max(1000000)
 });
 
-router.get('/items', asyncHandler(async (req, res) => {
-  const { page, limit, offset } = getPagination(req.query, { defaultLimit: 50, maxLimit: 200 });
+const listItemsQuerySchema = z.object({
+  page: z.string().optional(),
+  limit: z.string().optional(),
+  search: z.string().trim().max(200).optional(),
+  warehouseType: z.enum(['raw', 'finished', 'general']).optional(),
+  lowStock: z.enum(['true', 'false']).optional()
+});
+
+router.get('/items', validateQuery(listItemsQuerySchema), asyncHandler(async (req, res) => {
+  const query = req.validatedQuery;
+  const { page, limit, offset } = getPagination(query, { defaultLimit: 50, maxLimit: 200 });
   const values = [];
   const conditions = [];
-  if (req.query.search) {
-    values.push(`%${String(req.query.search).trim()}%`);
-    conditions.push(`(name ILIKE $${values.length} OR category ILIKE $${values.length} OR supplier_name ILIKE $${values.length})`);
+  if (query.search) {
+    values.push(`%${escapeLikePattern(query.search)}%`);
+    conditions.push(`(name ILIKE $${values.length} ESCAPE '\\' OR category ILIKE $${values.length} ESCAPE '\\' OR supplier_name ILIKE $${values.length} ESCAPE '\\')`);
   }
-  if (req.query.warehouseType) {
-    values.push(String(req.query.warehouseType));
+  if (query.warehouseType) {
+    values.push(query.warehouseType);
     conditions.push(`warehouse_type = $${values.length}`);
   }
-  if (req.query.lowStock === 'true') conditions.push('quantity <= min_quantity');
+  if (query.lowStock === 'true') conditions.push('quantity <= min_quantity');
   const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
   const count = await pool.query(`SELECT COUNT(*)::int AS total FROM inventory_items ${where}`, values);
   values.push(limit, offset);
@@ -78,7 +88,7 @@ router.post('/items', authorize('warehouse', 'admin'), validateBody(itemSchema),
   res.status(201).json({ success: true, data: result.rows[0] });
 }));
 
-router.patch('/items/:id', authorize('warehouse', 'admin'), validateBody(itemSchema.partial().refine((value) => Object.keys(value).length > 0)), asyncHandler(async (req, res) => {
+router.patch('/items/:id', authorize('warehouse', 'admin'), validateParams(uuidParamSchema), validateBody(itemSchema.partial().refine((value) => Object.keys(value).length > 0)), asyncHandler(async (req, res) => {
   const allowed = ['name', 'name_ar', 'category', 'category_ar', 'min_quantity', 'last_purchase_price', 'supplier_name', 'warehouse_type'];
   const values = [];
   const sets = [];
