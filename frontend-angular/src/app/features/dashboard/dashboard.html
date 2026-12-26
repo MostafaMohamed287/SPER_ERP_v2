@@ -1,0 +1,151 @@
+<section class="dashboard">
+  <div class="welcome">
+    <div>
+      <p class="eyebrow">ENTERPRISE OVERVIEW</p>
+      <h1>Dashboard</h1>
+      <p class="subtitle">
+        Welcome to SPER ERP. Live business insights delivered through the SPER ERP API.
+      </p>
+    </div>
+
+    <div class="header-actions">
+      @if (lastUpdatedText()) {
+        <span class="last-sync">Updated: {{ lastUpdatedText() }}</span>
+      }
+      <button
+        type="button"
+        class="refresh-btn"
+        (click)="loadMetrics()"
+        [disabled]="isLoading()"
+        title="Refresh API statistics"
+      >
+        <span class="refresh-icon" [class.spinning]="isLoading()">↻</span>
+        <span>{{ isLoading() ? 'Syncing...' : 'Refresh' }}</span>
+      </button>
+
+      <span
+        class="environment-tag"
+        [class.connected]="isBackendConnected()"
+        [class.disconnected]="!isBackendConnected()"
+      >
+        {{ isBackendConnected() ? 'API Connected' : 'API Offline' }}
+      </span>
+    </div>
+  </div>
+
+  @if (isLoading()) {
+    <div class="dashboard-banner loading-banner">
+      <span class="spinner"></span> Loading statistics from the ERP API...
+    </div>
+  }
+
+  @if (errorMessage()) {
+    <div class="dashboard-banner error-banner">
+      ⚠️ Connection Notice: {{ errorMessage() }}
+    </div>
+  }
+
+  <!-- Stats Grid -->
+  <div class="stats-grid">
+    @for (stat of stats(); track stat.label) {
+      <article
+        class="stat-card"
+        [class.is-loading]="isLoading()"
+        [routerLink]="stat.link || null"
+        [style.cursor]="stat.link ? 'pointer' : 'default'"
+        [title]="stat.link ? 'Click to open details' : ''"
+      >
+        <div class="stat-top">
+          <span class="stat-label">{{ stat.label }}</span>
+          <span class="stat-icon">{{ stat.icon }}</span>
+        </div>
+
+        <div class="stat-value" [class.not-connected]="stat.status === 'not_connected'">
+          {{ isLoading() ? '...' : stat.value }}
+        </div>
+
+        <div class="stat-footer">
+          <p class="stat-note">{{ stat.note }}</p>
+          @if (stat.status) {
+            <span class="stat-status-badge {{ stat.status }}">
+              {{ stat.status === 'connected' ? 'Live' : stat.status === 'empty' ? 'Empty' : stat.status === 'error' ? 'Error' : 'Pending' }}
+            </span>
+          }
+        </div>
+      </article>
+    }
+  </div>
+
+  <div class="content-grid">
+    <article class="panel overview-panel">
+      <div class="panel-heading">
+        <div>
+          <h2>Business Architecture</h2>
+          <p>Key operational domain status</p>
+        </div>
+        <span class="preview-label">API</span>
+      </div>
+
+      <div class="overview-item" routerLink="/attendance" style="cursor: pointer;" title="Open Attendance Module">
+        <span class="overview-symbol">HR</span>
+        <div>
+          <strong>Human Resources & Attendance</strong>
+          <p>Attendance API foundation, check-in/check-out and leave workflow &rarr;</p>
+        </div>
+      </div>
+
+      <div class="overview-item" routerLink="/finance" style="cursor: pointer;" title="Open Finance Module">
+        <span class="overview-symbol">FN</span>
+        <div>
+          <strong>Finance & Treasury</strong>
+          <p>Multi-stage payroll disbursement, operational expense claims, and cash safes &rarr;</p>
+        </div>
+      </div>
+
+      <div class="overview-item">
+        <span class="overview-symbol">OP</span>
+        <div>
+          <strong>Operations & Inventory</strong>
+          <p>Warehouse materials, inventory threshold alerts, and procurement requests</p>
+        </div>
+      </div>
+    </article>
+
+    <article class="panel system-panel">
+      <div class="panel-heading">
+        <div>
+          <h2>System Telemetry</h2>
+          <p>Last checked: {{ lastUpdatedText() }}</p>
+        </div>
+      </div>
+
+      <div class="integration-row">
+        <span>Angular 22 Client</span>
+        <span class="status-pill">Ready</span>
+      </div>
+
+      <div class="integration-row">
+        <span>Express API</span>
+        <span
+          class="status-pill"
+          [style.background]="isBackendConnected() ? 'rgba(34, 197, 94, 0.15)' : 'rgba(239, 68, 68, 0.15)'"
+          [style.color]="isBackendConnected() ? '#22c55e' : '#ef4444'"
+        >
+          {{ isBackendConnected() ? 'Connected' : 'Unavailable' }}
+        </span>
+      </div>
+
+      <div class="integration-row">
+        <span>Attendance API</span>
+        <a routerLink="/attendance" class="status-pill" style="background: rgba(59, 130, 246, 0.15); color: #3b82f6; text-decoration: none; cursor: pointer;">
+          Available &rarr;
+        </a>
+      </div>
+
+      <div class="integration-row">
+        <span>Data Refresh</span>
+        <span class="status-pill" style="background: rgba(16, 185, 129, 0.15); color: #059669;">On refresh</span>
+      </div>
+    </article>
+  </div>
+</section>

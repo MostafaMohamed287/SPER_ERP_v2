@@ -1,0 +1,101 @@
+<div class="employee-form-page">
+  <header class="page-header">
+    <div>
+      <p class="eyebrow">HR MANAGEMENT</p>
+      <h1>{{ isEditMode ? 'Edit Employee' : 'Add Employee' }}</h1>
+      <p>Employee records are saved through the SPER ERP API.</p>
+    </div>
+    <a routerLink="/employees" class="back-link">Back to employees</a>
+  </header>
+
+  <form [formGroup]="employeeForm" (ngSubmit)="onSubmit()" class="employee-form">
+    <div class="form-grid">
+      <label>
+        Employee ID
+        <input formControlName="employee_id" placeholder="EMP-001" />
+      </label>
+      <label>
+        Department
+        <select formControlName="department">
+          <option value="">Select department</option>
+          <option>Production</option>
+          <option>Warehouse</option>
+          <option>Administration</option>
+          <option>Packaging</option>
+          <option>Maintenance</option>
+          <option>Procurement</option>
+          <option>Finance</option>
+          <option>IT</option>
+          <option>Quality</option>
+          <option>Engineering</option>
+          <option>Planning</option>
+          <option>Sales</option>
+          <option>Logistics</option>
+          <option>HR</option>
+          <option>Health &amp; Safety</option>
+          <option>Secretariat</option>
+        </select>
+      </label>
+      <label>
+        First name
+        <input formControlName="first_name" placeholder="First name" />
+      </label>
+      <label>
+        Last name
+        <input formControlName="last_name" placeholder="Last name" />
+      </label>
+      <label>
+        Email
+        <input type="email" formControlName="email" placeholder="employee@company.com" />
+      </label>
+      <label>
+        Phone
+        <input formControlName="phone" placeholder="Phone number" />
+      </label>
+      <label>
+        Position
+        <input formControlName="position" placeholder="Job title" />
+      </label>
+      <label>
+        Role
+        <select formControlName="role">
+          <option value="employee">Employee</option>
+          <option value="hr">HR</option>
+        </select>
+      </label>
+      <label>
+        Salary (EGP)
+        <input type="number" min="0" formControlName="salary" />
+      </label>
+      <label>
+        Shift
+        <select formControlName="shift">
+          <option value="morning">Morning</option>
+          <option value="evening">Evening</option>
+          <option value="night">Night</option>
+        </select>
+      </label>
+      <label>
+        Hire date
+        <input type="date" formControlName="hire_date" />
+      </label>
+      @if (!isEditMode) {
+        <label>
+          Initial password
+          <input type="password" formControlName="initialPassword" autocomplete="new-password" placeholder="At least 10 characters" />
+        </label>
+      }
+    </div>
+
+    @if (error$ | async; as errorMessage) {
+      <p class="form-error">{{ errorMessage }}</p>
+    }
+
+    <div class="form-actions">
+      <button type="button" routerLink="/employees" class="cancel-btn">Cancel</button>
+      <button type="submit" [disabled]="employeeForm.invalid || (loading$ | async)">
+        {{ (loading$ | async) ? 'Saving...' : (isEditMode ? 'Save changes' : 'Create employee') }}
+      </button>
+    </div>
+  </form>
+</div>

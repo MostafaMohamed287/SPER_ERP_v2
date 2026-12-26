@@ -1,0 +1,10 @@
+function validateBody(schema) {
+  return function bodyValidator(req, _res, next) {
+    const result = schema.safeParse(req.body);
+    if (!result.success) return next(result.error);
+    req.body = result.data;
+    next();
+  };
+}
+
+module.exports = { validateBody };

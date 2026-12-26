@@ -1,0 +1,14 @@
+# Dependencies and generated build output
+**/node_modules/
+**/dist/
+**/.angular/
+coverage/
+
+# Local credentials and machine-specific settings
+**/.env
+**/.env.*
+!**/.env.example
+*.log
+.DS_Store
+
+.agents/

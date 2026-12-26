@@ -1,0 +1,88 @@
+<div class="p-6 space-y-6 w-full">
+  <!-- Header -->
+  <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+    <div>
+      <span class="text-xs font-semibold uppercase tracking-wider text-indigo-600">Enterprise HR</span>
+      <h1 class="text-2xl font-bold text-gray-900">Employees Directory</h1>
+      <p class="text-sm text-gray-500">Manage team members, roles, departments, and employee status.</p>
+    </div>
+    @if (canManageEmployees) {
+      <div>
+        <a routerLink="/employees/new" class="inline-flex items-center justify-center px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-medium rounded-lg shadow-sm text-sm transition-colors">
+          + Add New Employee
+        </a>
+      </div>
+    }
+  </div>
+
+  <!-- Search -->
+  <div class="flex items-center justify-between gap-4 bg-white p-4 rounded-xl border border-gray-100 shadow-sm">
+    <div class="relative flex-1 max-w-md">
+      <input
+        type="text"
+        [(ngModel)]="searchTerm"
+        (input)="filterEmployees()"
+        placeholder="Search employee by name, email, department..."
+        class="w-full px-4 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+      />
+    </div>
+  </div>
+
+  <!-- Loading State -->
+  <div *ngIf="loading$ | async" class="text-center py-12 text-gray-500">
+    Loading employees data...
+  </div>
+
+  <!-- Error State -->
+  <div *ngIf="error$ | async as errorMsg" class="p-4 bg-red-50 text-red-600 rounded-lg border border-red-100 text-sm">
+    {{ errorMsg }}
+  </div>
+
+  <!-- Table Container -->
+  <div *ngIf="!(loading$ | async) && !(error$ | async)" class="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
+    <div class="overflow-x-auto">
+      <table style="width: 100%; text-align: left; border-collapse: collapse;">
+        <thead>
+          <tr style="background-color: #f9fafb; border-bottom: 1px solid #e5e7eb; font-size: 0.75rem; color: #6b7280; text-transform: uppercase;">
+            <th style="padding: 12px 16px;">Employee</th>
+            <th style="padding: 12px 16px;">Department</th>
+            <th style="padding: 12px 16px;">Position</th>
+            <th style="padding: 12px 16px;">Status</th>
+            @if (canManageEmployees) { <th style="padding: 12px 16px; text-align: right;">Actions</th> }
+          </tr>
+        </thead>
+        <tbody style="font-size: 0.875rem; color: #374151;">
+          <tr *ngFor="let emp of filteredEmployees" style="border-bottom: 1px solid #f3f4f6;">
+            <td style="padding: 12px 16px;">
+              <div style="display: flex; align-items: center; gap: 12px;">
+                <div style="width: 36px; height: 36px; border-radius: 50%; background-color: #e0e7ff; color: #4f46e5; display: flex; align-items: center; justify-content: center; font-weight: bold; font-size: 0.75rem; flex-shrink: 0;">
+                  {{ (emp.name || emp.full_name || 'E').charAt(0) }}
+                </div>
+                <div style="display: flex; flex-direction: column;">
+                  <span style="font-weight: 600; color: #111827;">{{ emp.name || emp.full_name || 'N/A' }}</span>
+                  <span style="font-size: 0.75rem; color: #9ca3af;">{{ emp.email || 'No email' }}</span>
+                </div>
+              </div>
+            </td>
+            <td style="padding: 12px 16px; vertical-align: middle;">{{ emp.department || 'General' }}</td>
+            <td style="padding: 12px 16px; vertical-align: middle;">{{ emp.position || emp.role || 'Staff' }}</td>
+            <td style="padding: 12px 16px; vertical-align: middle;">
+              <span style="display: inline-block; padding: 2px 8px; border-radius: 9999px; font-size: 0.75rem; font-weight: 500; background-color: #d1fae5; color: #065f46;">
+                {{ emp.status || 'active' }}
+              </span>
+            </td>
+            @if (canManageEmployees) {
+              <td style="padding: 12px 16px; text-align: right; vertical-align: middle;">
+                <a [routerLink]="['/employees/edit', emp.id]" style="color: #4f46e5; text-decoration: none; font-size: 0.75rem; font-weight: 600; margin-right: 12px;">Edit</a>
+                <button (click)="deleteEmployee(emp.id)" style="color: #dc2626; background: none; border: none; cursor: pointer; font-size: 0.75rem; font-weight: 600;">Deactivate</button>
+              </td>
+            }
+          </tr>
+          <tr *ngIf="filteredEmployees.length === 0">
+            <td [attr.colspan]="canManageEmployees ? 5 : 4" style="text-align: center; padding: 24px; color: #9ca3af;">No employees found.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
